@@ -1,0 +1,90 @@
+name: hermes-remote-windows-hands
+version: "0.3.0"
+description: >-
+  One Hermes brain on a server, hands on your Windows machines over plain OpenSSH
+  (e.g. on your tailnet), with no agent, memory or model on the Windows side.
+  Supports MULTIPLE Windows machines, each configured right here — the easy way with
+  just ip + username + key (+ optional port): no ~/.ssh/config editing, and the first
+  connection auto-trusts the machine's host key. The win_shell / win_file / win_process
+  tools gain a machine parameter addressed by the entry's name, its IP, or (alias mode)
+  an SSH alias (optional when only one machine is configured). Legacy single-machine
+  settings (ssh_host + home) still merge in as one machine. Every call goes through
+  Hermes's approval gate; credential and startup files always prompt.
+author: Hermes Agent + Teknium
+license: MIT
+requires_hermes: ">=0.23.0"
+platforms: [linux, windows]
+provides_tools:
+  - win_shell
+  - win_file
+  - win_process
+config_schema:
+  machines:
+    type: list
+    label: "Windows machines"
+    default: []
+    description: >-
+      One entry per Windows machine, added right here. EASY WAY (direct connection):
+      [{"name": "Office Desktop", "ip": "10.20.25.247", "username": "alwyn",
+      "key": "~/.ssh/id_win_laptop", "home": "C:/Users/alwyn"}] — no ssh config edits;
+      the key file lives on THIS server in ~/.ssh, its public half sits in the Windows
+      account's authorized_keys; the machine's host key is auto-trusted on first connect.
+      ALTERNATIVE (alias): [{"name": "Alwyn Laptop", "ssh_host": "TTC-Alwyn-Laptop",
+      "home": "C:/Users/Alwyn"}] — for an alias you already manage in ~/.ssh/config.
+      Required per machine: name, home, and either ip+username (direct) or ssh_host
+      (alias). Optional: port (default 22), key (private key path on this server),
+      projects_dir, write_roots, shell_grants (per_command | per_session). SSH keys
+      only — no passwords. A JSON string form of the list also works. The tools'
+      machine parameter matches name, IP, username@IP or the alias (case-insensitive,
+      unique prefix ok).
+  ip:
+    type: str
+    label: "Machine IP (direct connection)"
+    default: ""
+    description: "IP address or LAN hostname of the Windows machine; used together with username instead of an ssh_host alias."
+  username:
+    type: str
+    label: "SSH username (direct connection)"
+    default: ""
+    description: "Windows account name to log in with (required when ip is set)."
+  port:
+    type: str
+    label: "SSH port (direct connection)"
+    default: "22"
+    description: "Only when OpenSSH on the machine listens on a non-standard port."
+  key:
+    type: str
+    label: "Private key file (direct connection)"
+    default: ""
+    description: "Path to the private key ON THIS SERVER, e.g. ~/.ssh/id_win_laptop (a '~' resolves to the server user's home). Leave empty to use the default keys/ssh agent."
+  ssh_host:
+    type: str
+    label: "Windows SSH alias (alias mode)"
+    default: ""
+    description: "For machines managed through your own ~/.ssh/config: the Host alias (e.g. win-win10; avoid everyday words like windows10, which the bypass guard would flag in ordinary text). Merged into machines unless a machines entry covers this alias. It must log in with a key and no prompts: test with ssh <alias> true."
+  home:
+    type: str
+    label: "Home folder (single machine)"
+    default: ""
+    description: "Legacy single-machine form. Absolute path, e.g. C:/Users/you. A leading '~' in tool paths expands to this."
+  name:
+    type: str
+    label: "Display name (single machine)"
+    default: "Windows"
+    description: "Legacy single-machine form. How the tools refer to the machine. Restart to apply."
+  projects_dir:
+    type: str
+    label: "Projects folder (single machine)"
+    default: ""
+    description: "Legacy single-machine form. Folder inside home with your code; session-level file approvals cover this folder (plus write_roots). Without it, writes outside it ask each time."
+  write_roots:
+    type: list
+    label: "Extra project folders (single machine)"
+    default: []
+    description: "Legacy single-machine form. More folders for session file grants (comma-separated text works too). Home itself and its parents are refused."
+  shell_grants:
+    type: str
+    label: "Command approvals (single machine)"
+    default: "per_command"
+    choices: [per_command, per_session]
+    description: "Legacy single-machine form. per_command (default): a grant covers one exact command. per_session: one grant per conversation (an unrestricted shell on that machine; only if you accept that)."
