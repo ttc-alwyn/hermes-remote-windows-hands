@@ -10,7 +10,7 @@ description: >-
   an SSH alias (optional when only one machine is configured). Legacy single-machine
   settings (ssh_host + home) still merge in as one machine. Every call goes through
   Hermes's approval gate; credential and startup files always prompt.
-author: Hermes Agent + Teknium
+author: Alwyn (Techno-Tron IT Services) — derived from hermes-remote-hands (macOS) by Nous Research / Teknium
 license: MIT
 requires_hermes: ">=0.23.0"
 platforms: [linux, windows]
@@ -18,6 +18,8 @@ provides_tools:
   - win_shell
   - win_file
   - win_process
+provides_hooks:
+  - pre_tool_call
 config_schema:
   machines:
     type: list

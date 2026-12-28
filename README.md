@@ -3,6 +3,10 @@
 One Hermes brain on the server; the tools drive Windows machines over plain OpenSSH.
 No agent, no model, nothing to install on the Windows side.
 
+Lineage: based on the hermes-remote-hands pattern (macOS counterpart; same
+hands-over-SSH design and approval architecture), rebuilt for Windows with a
+different transport and tool set.
+
 ## Tools
 
 | Tool | What it does |
