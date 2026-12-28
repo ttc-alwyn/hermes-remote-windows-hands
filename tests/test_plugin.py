@@ -35,18 +35,18 @@ def _raise_or(exc, fn, *args, **kwargs):
 
 
 def test_legacy_single_machine():
-    ms = _machines(ssh_host="TTC-Alwyn-Laptop", home="C:/Users/Alwyn",
-                   name="Alwyn Laptop", shell_grants="per_session")
-    assert len(ms) == 1 and ms[0]["name"] == "Alwyn Laptop"
-    assert ms[0]["home"] == "C:/Users/Alwyn" and ms[0]["shell_grants"] == "per_session"
+    ms = _machines(ssh_host="MY-LAPTOP", home="C:/Users/you",
+                   name="My Laptop", shell_grants="per_session")
+    assert len(ms) == 1 and ms[0]["name"] == "My Laptop"
+    assert ms[0]["home"] == "C:/Users/you" and ms[0]["shell_grants"] == "per_session"
 
 
 def test_machines_list_multi():
     ms = _machines(machines=[
-        {"name": "Alwyn Laptop", "ssh_host": "TTC-Alwyn-Laptop", "home": "C:/Users/Alwyn"},
+        {"name": "My Laptop", "ssh_host": "MY-LAPTOP", "home": "C:/Users/you"},
         {"name": "Office Desktop", "ssh_host": "WIN-OFFICE01", "home": "C:/Users/bob"},
     ])
-    assert [m["name"] for m in ms] == ["Alwyn Laptop", "Office Desktop"]
+    assert [m["name"] for m in ms] == ["My Laptop", "Office Desktop"]
 
 
 def test_machines_as_json_string():
@@ -63,11 +63,11 @@ def test_unnamed_machines_get_default_names():
 
 
 def test_legacy_merges_with_machines_and_dedupes():
-    cfg = _cfg(machines=[{"name": "Lap", "ssh_host": "TTC-Alwyn-Laptop", "home": "C:/Users/Alwyn"}],
-               ssh_host="TTC-Alwyn-Laptop2", home="C:/other", name="Desktop")
+    cfg = _cfg(machines=[{"name": "Lap", "ssh_host": "MY-LAPTOP", "home": "C:/Users/you"}],
+               ssh_host="MY-LAPTOP-2", home="C:/other", name="Desktop")
     ms = MOD._build_machines(cfg)
     MOD._CFG_RAW = None
-    assert [m["ssh_host"] for m in ms] == ["TTC-Alwyn-Laptop", "TTC-Alwyn-Laptop2"]
+    assert [m["ssh_host"] for m in ms] == ["MY-LAPTOP", "MY-LAPTOP-2"]
 
 
 def test_duplicate_host_dedupes():
@@ -103,11 +103,11 @@ def _pick(ms, machine):
 
 
 def test_pick_resolution():
-    ms = _machines(machines=[{"name": "Alwyn Laptop", "ssh_host": "TTC-Alwyn-Laptop", "home": "C:/a"},
+    ms = _machines(machines=[{"name": "My Laptop", "ssh_host": "MY-LAPTOP", "home": "C:/a"},
                              {"name": "B", "ssh_host": "host-b", "home": "C:/b"}])
-    assert _pick(ms, "Alwyn Laptop") is ms[0]
-    assert _pick(ms, "TTC-ALWYN-LAPTOP") is ms[0]       # alias, case-insensitive
-    assert _pick(ms, "alwyn") is ms[0]                  # unique prefix
+    assert _pick(ms, "My Laptop") is ms[0]
+    assert _pick(ms, "MY-LAPTOP") is ms[0]       # alias, case-insensitive
+    assert _pick(ms, "my") is ms[0]                  # unique prefix
     assert _pick(ms, "host-b") is ms[1]
 
 
@@ -124,29 +124,29 @@ def test_pick_unknown_machine():
 
 
 def test_expand_per_machine_home():
-    m = {"home": "C:/Users/Alwyn"}
-    assert MOD._expand_m(m, "~") == "C:/Users/Alwyn"
-    assert MOD._expand_m(m, "~/docs") == "C:/Users/Alwyn/docs"
-    assert MOD._expand_m(m, "docs") == "C:/Users/Alwyn/docs"
-    assert MOD._expand_m(m, "$HOME/x") == "C:/Users/Alwyn/x"
+    m = {"home": "C:/Users/you"}
+    assert MOD._expand_m(m, "~") == "C:/Users/you"
+    assert MOD._expand_m(m, "~/docs") == "C:/Users/you/docs"
+    assert MOD._expand_m(m, "docs") == "C:/Users/you/docs"
+    assert MOD._expand_m(m, "$HOME/x") == "C:/Users/you/x"
 
 
 def test_root_index_and_sensitive_files():
-    m = {"home": "C:/Users/Alwyn", "projects_dir": "D:/TTC",
-         "write_roots": ["D:/TTC/Private Clients"]}
-    assert MOD._root_index(m, "D:/TTC") == 0
-    assert MOD._root_index(m, "D:/TTC/code/x.txt") == 0
-    # inside BOTH roots (TTC contains Private Clients): first granted root wins
-    assert MOD._root_index(m, "D:/TTC/Private Clients/notes.txt") == 0
-    disjoint = {"home": "C:/Users/Alwyn", "projects_dir": "D:/Code", "write_roots": ["D:/Data"]}
+    m = {"home": "C:/Users/you", "projects_dir": "D:/Projects",
+         "write_roots": ["D:/Projects/Client Work"]}
+    assert MOD._root_index(m, "D:/Projects") == 0
+    assert MOD._root_index(m, "D:/Projects/code/x.txt") == 0
+    # inside BOTH roots (Projects contains Client Work): first granted root wins
+    assert MOD._root_index(m, "D:/Projects/Client Work/notes.txt") == 0
+    disjoint = {"home": "C:/Users/you", "projects_dir": "D:/Code", "write_roots": ["D:/Data"]}
     assert MOD._root_index(disjoint, "D:/Data/x.txt") == 1
     assert MOD._root_index(disjoint, "D:/Code/main.py") == 0
-    assert MOD._root_index(m, "C:/Users/Alwyn/Desktop/x.txt") == -1
+    assert MOD._root_index(m, "C:/Users/you/Desktop/x.txt") == -1
     assert MOD._root_index(m, "C:/") == -1
-    assert MOD._SENSITIVE_FILE_RE.search("C:/Users/Alwyn/.ssh/config")
-    assert MOD._SENSITIVE_FILE_RE.search("C:/Users/Alwyn/AppData/Local/x")
+    assert MOD._SENSITIVE_FILE_RE.search("C:/Users/you/.ssh/config")
+    assert MOD._SENSITIVE_FILE_RE.search("C:/Users/you/AppData/Local/x")
     assert MOD._SENSITIVE_FILE_RE.search("C:/ProgramData/hermes-logs/test.log")
-    assert MOD._SENSITIVE_FILE_RE.search("C:/Users/Alwyn/notes.txt") is None
+    assert MOD._SENSITIVE_FILE_RE.search("C:/Users/you/notes.txt") is None
     assert MOD._SENSITIVE_FILE_RE.search("C:/Users") is None
 
 
@@ -185,9 +185,9 @@ def test_direct_machine_with_port_and_key():
 
 
 def test_alias_machine_argv_untouched():
-    ms = _machines(ssh_host="TTC-Alwyn-Laptop", home="C:/Users/Alwyn")
+    ms = _machines(ssh_host="MY-LAPTOP", home="C:/Users/you")
     argv = MOD._ssh_cmd_argv(ms[0], "hostname")
-    assert argv[-2] == "TTC-Alwyn-Laptop"
+    assert argv[-2] == "MY-LAPTOP"
     assert "StrictHostKeyChecking=accept-new" not in argv
     assert "-i" not in argv and "-p" not in argv
 

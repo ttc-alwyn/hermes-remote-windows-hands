@@ -25,14 +25,14 @@ key, then stays strict against key changes (accept-new):
 
 ```yaml
 machines:
-  - name: Alwyn Laptop                         # how the tools address it
-    ip: 10.20.25.247                           # IP or LAN hostname of the machine
-    username: alwyn                            # Windows account to log in with
-    key: ~/.ssh/id_ed25519_alwyn_laptop        # private key file on THIS server (optional)
+  - name: My Laptop                         # how the tools address it
+    ip: 192.168.1.50                           # IP or LAN hostname of the machine
+    username: you                            # Windows account to log in with
+    key: ~/.ssh/id_win_laptop        # private key file on THIS server (optional)
     port: 22                                   # optional, default 22
-    home: C:/Users/Alwyn                       # the account's home on the machine
-    projects_dir: D:/TTC                       # optional; file-write grants cover it
-    write_roots: ["D:/TTC/Private Clients"]    # optional, more granted folders
+    home: C:/Users/you                       # the account's home on the machine
+    projects_dir: D:/Projects                       # optional; file-write grants cover it
+    write_roots: ["D:/Projects/Client Work"]    # optional, more granted folders
     shell_grants: per_session                  # per_command (default) or per_session
 ```
 

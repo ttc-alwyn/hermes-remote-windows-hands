@@ -25,12 +25,12 @@ config_schema:
     default: []
     description: >-
       One entry per Windows machine, added right here. EASY WAY (direct connection):
-      [{"name": "Office Desktop", "ip": "10.20.25.247", "username": "alwyn",
-      "key": "~/.ssh/id_win_laptop", "home": "C:/Users/alwyn"}] — no ssh config edits;
+      [{"name": "Office Desktop", "ip": "192.168.1.50", "username": "you",
+      "key": "~/.ssh/id_win_laptop", "home": "C:/Users/you"}] — no ssh config edits;
       the key file lives on THIS server in ~/.ssh, its public half sits in the Windows
       account's authorized_keys; the machine's host key is auto-trusted on first connect.
-      ALTERNATIVE (alias): [{"name": "Alwyn Laptop", "ssh_host": "TTC-Alwyn-Laptop",
-      "home": "C:/Users/Alwyn"}] — for an alias you already manage in ~/.ssh/config.
+      ALTERNATIVE (alias): [{"name": "My Laptop", "ssh_host": "MY-LAPTOP",
+      "home": "C:/Users/you"}] — for an alias you already manage in ~/.ssh/config.
       Required per machine: name, home, and either ip+username (direct) or ssh_host
       (alias). Optional: port (default 22), key (private key path on this server),
       projects_dir, write_roots, shell_grants (per_command | per_session). SSH keys
