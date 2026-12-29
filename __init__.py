@@ -43,9 +43,11 @@ _WORD_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789")
 _warned: set[str] = set()
 
 # PowerShell invocation template: -EncodedCommand avoids every quoting issue and works
-# no matter whether the SSH default shell is cmd.exe or PowerShell. Output is pinned UTF-8.
+# no matter whether the SSH default shell is cmd.exe or PowerShell. Unicode: pin the
+# console code page to 65001 so native tools EMIT UTF-8, and decoders read UTF-8.
 _PS_ARGV_PREFIX = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "
-_PS_OUT_PREFIX = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n"
+_PS_OUT_PREFIX = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n"
+                  "chcp 65001 > $null\n")
 
 _LOG_DIR = "C:/ProgramData/hermes-logs"
 _TASK_TAG = "hermes-"
@@ -170,7 +172,8 @@ def _clean_machine(defn: Any, name_default: str) -> dict[str, Any]:
 
 def _build_machines(cfg: dict[str, Any]) -> list[dict[str, Any]]:
     """The configured machines: machines list first, then legacy single-machine settings
-    merged in unless a machines entry already covers that SSH alias. Raises NotConfigured."""
+    (alias form or direct ip+username+port+key form) merged in unless a machines entry
+    already covers that host. Raises NotConfigured."""
     entries: list[dict[str, Any]] = []
     raw_machines = cfg.get("machines")
     if raw_machines not in (None, [], ""):
@@ -185,11 +188,16 @@ def _build_machines(cfg: dict[str, Any]) -> list[dict[str, Any]]:
         for i, defn in enumerate(raw_machines):
             entries.append(_clean_machine(defn, f"Windows{i + 1}"))
     legacy_host = str(cfg.get("ssh_host") or "").strip()
+    legacy_ip = str(cfg.get("ip") or "").strip()
     legacy_home = str(cfg.get("home") or "").strip()
-    if legacy_host or legacy_home:
+    if legacy_host or legacy_ip or legacy_home:
         entries.append(_clean_machine({
             "name": cfg.get("name"),
             "ssh_host": legacy_host,
+            "ip": legacy_ip,
+            "username": cfg.get("username"),
+            "port": cfg.get("port"),
+            "key": cfg.get("key"),
             "home": legacy_home or "C:/Users/you",
             "projects_dir": cfg.get("projects_dir"),
             "write_roots": cfg.get("write_roots"),
@@ -531,27 +539,58 @@ def _root_index(m: dict[str, Any], path: str) -> int:
     return -1
 
 
-def _write_remote(m: dict[str, Any], shown: str, data: bytes, append: bool = False) -> tuple[int, str, str]:
-    """Write `data` (UTF-8) to an absolute remote path via stdin (never embedded in the command line)."""
+def _write_remote(m: dict[str, Any], shown: str, data: bytes, append: bool = False,
+                  bom: bool = False) -> tuple[int, str, str]:
+    """Write `data` (UTF-8) to an absolute remote path via stdin (never embedded in the
+    command line). The last line reports pre/post sizes so callers can verify the write."""
     op = "AppendAllText" if append else "WriteAllText"
+    enc = f"(New-Object System.Text.UTF8Encoding ${'true' if bom else 'false'})"
     script = (
         _PS_OUT_PREFIX
         + "$p = " + _ps_lit(shown) + "\n"
         + "New-Item -ItemType Directory -Force -Path (Split-Path $p -Parent) | Out-Null\n"
         + "$r = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8)\n"
         + "$c = $r.ReadToEnd()\n"
-        + "$enc = New-Object System.Text.UTF8Encoding($false)\n"
+        + "$pre = -1\n"
+        + "if (Test-Path -LiteralPath $p) { $pre = (Get-Item -LiteralPath $p).Length }\n"
+        + "$enc = " + enc + "\n"
         + "[IO.File]::" + op + "($p, $c, $enc)\n"
+        + "$n = (Get-Item -LiteralPath $p).Length\n"
+        + "Write-Output ('BYTES ' + $pre + ' ' + $n)\n"
         + "exit 0\n"
     )
     return _ps_invoke(script, m, 120, stdin=data)
+
+
+def _verify_write(out: str, err: str, data_len: int, append: bool, shown: str,
+                  m: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """None when the write provably happened; else a JSON error dict for the tool result."""
+    for line in out.splitlines():
+        if line.startswith("BYTES "):
+            try:
+                _c, pre, post = line.split(" ", 2)
+                pre_i, post_i = int(pre), int(post)
+            except ValueError:
+                continue
+            delta = post_i - (pre_i if pre_i >= 0 else 0)
+            if pre_i == -1 and not append:
+                delta = post_i  # fresh file
+            if delta == data_len:
+                return None
+            return json.dumps({"machine": m["name"], "ok": False,
+                               "error": f"the write was not verified ({delta} of {data_len} bytes landed)",
+                               "path": shown})
+    return json.dumps({"machine": m["name"],
+                       "error": "the write could not be verified (no size report)",
+                       "detail": _clip((err or out).strip(), 1000) or "unknown error", "path": shown})
 
 
 def _ps1_for(name: str, command: str) -> str:
     """The Scheduled-Task script for win_process start: run the command, append-log all streams."""
     log = _LOG_DIR.replace("/", "\\") + "\\" + name + ".log"
     return (
-        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n\n"
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n"
+        "chcp 65001 > $null\n\n"
         "& {\n" + command + "\n} *>> " + _ps_lit(log) + "\n"
         "if ($LASTEXITCODE -eq $null) { exit 0 } else { exit $LASTEXITCODE }\n"
     )
@@ -597,9 +636,14 @@ def win_shell(params: dict, **_kw) -> str:
             return err
         script = _PS_OUT_PREFIX
         if cwd:
-            script += "Set-Location -LiteralPath " + _ps_lit(cwd) + "\n"
+            # honor the approved folder: entering it is mandatory, not best-effort
+            script += ("Set-Location -LiteralPath " + _ps_lit(cwd) + " -ErrorAction Stop\n"
+                       "if (-not $?) { Write-Output CWD-FAILED; exit 2 }\n")
         script += command + "\nif ($LASTEXITCODE -eq $null) { exit 0 } else { exit $LASTEXITCODE }\n"
         code, out, errout = _ps_invoke(script, m, timeout)
+        if code == 2 and "CWD-FAILED" in out:
+            return json.dumps({"machine": m["name"],
+                               "error": f"couldn't enter folder {cwd} — nothing was run (does it exist?)"})
         res: dict[str, Any] = {"machine": m["name"], "exit_code": code,
                                "stdout": _clip(out), "stderr": _clip(errout)}
         if code == 255 and "host key" in errout.lower():
@@ -697,10 +741,12 @@ def win_file(params: dict, **_kw) -> str:
             key, reason = _once_key("win_file:write"), f"Write file OUTSIDE the granted project folders on {m['name']}: {shown}"
         if (err := _approve("win_file", key, reason)) is not None:
             return err
-        code, _o, errout = _write_remote(m, shown, data, append)
+        code, wout, errout = _write_remote(m, shown, data, append)
         if code != 0:
             return json.dumps({"machine": m["name"],
                                "error": _clip(errout.strip(), 4000) or "write failed", "path": shown})
+        if (verr := _verify_write(wout, errout, len(data), append, shown, m)) is not None:
+            return verr
         return json.dumps({"machine": m["name"], "ok": True, "path": shown,
                            "bytes": len(data), "append": append})
     except subprocess.TimeoutExpired:
@@ -781,7 +827,13 @@ def win_process(params: dict, **_kw) -> str:
                                "state": info.get("State"), "last_result": info.get("LastResult"),
                                "output": (info.get("Output") or "").strip(), "log": log_path})
         if action == "stop":
-            if (err := _approve("win_process", f"win_process:{m['name']}:stop",
+            grant = m.get("shell_grants") == "per_session"
+            if grant:
+                key = f"win_process:{m['name']}:stop"
+            else:
+                key = ("win_process:" + hashlib.sha256(
+                    f"{m['name']}\x00stop\x00{task}".encode("utf-8", "replace")).hexdigest()[:16])
+            if (err := _approve("win_process", key,
                                 f"Stop scheduled job {task} on {m['name']}")) is not None:
                 return err
             script = (
@@ -815,24 +867,40 @@ def win_process(params: dict, **_kw) -> str:
             reason = f"Start job {task} on {m['name']}{where}: {command}"
         if (err := _approve("win_process", key, reason)) is not None:
             return err
-        code, _o, errout = _write_remote(m, _LOG_DIR + "/" + name + ".ps1", _ps1_for(name, command).encode("utf-8"))
+        code, wout, errout = _write_remote(m, _LOG_DIR + "/" + name + ".ps1",
+                                           _ps1_for(name, command).encode("utf-8"), bom=True)
         if code != 0:
             return json.dumps({"machine": m["name"], "name": name, "task": task,
                                "error": "writing the job script failed: " + _clip(errout.strip(), 4000)})
+        if (verr := _verify_write(wout, errout, len(_ps1_for(name, command).encode("utf-8")),
+                                  False, _LOG_DIR + "/" + name + ".ps1", m)) is not None:
+            return verr
         script = (
             "New-Item -ItemType Directory -Force -Path " + _ps_lit(_LOG_DIR) + " | Out-Null\n"
             + "$tn = " + _ps_lit(task) + "\n"
-            + "$tr = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File " + log_win + ".ps1'\n"
+            + "$tr = 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + log_win + ".ps1'\n"
             + "$st = (Get-Date).AddMinutes(1).ToString('HH:mm')\n"
-            + "schtasks /create /tn $tn /tr $tr /sc once /st $st /f | Out-Null\n"
-            + "schtasks /run /tn $tn | Out-Null\n"
-            + "Write-Output STARTED\n"
+            + "schtasks /create /tn $tn /tr $tr /sc once /st $st /f 2>&1 | Out-Null\n"
+            + "if ($LASTEXITCODE -ne 0) { Write-Output 'CREATE-FAILED'; exit 1 }\n"
+            + "schtasks /run /tn $tn 2>&1 | Out-Null\n"
+            + "if ($LASTEXITCODE -ne 0) { Write-Output 'RUN-FAILED'; exit 1 }\n"
+            + "schtasks /change /tn $tn /disable 2>&1 | Out-Null\n"
+            + "$t = (Get-ScheduledTask -TaskName $tn -ErrorAction SilentlyContinue)\n"
+            + "Write-Output ('STARTED ' + [string]$t.State)\n"
         )
         code, out, errout = _ps_invoke(script, m, 60)
-        if "STARTED" not in out:
+        if code != 0 or "STARTED" not in out or "START-FAILED" in out or "CREATE-FAILED" in out or "RUN-FAILED" in out:
+            reason = _clip(errout.strip(), 4000) or _clip(out.strip(), 1000) or "schtasks failed"
             return json.dumps({"machine": m["name"], "name": name, "task": task,
-                               "error": _clip(errout.strip(), 4000) or _clip(out.strip(), 1000) or "schtasks failed"})
-        return json.dumps({"machine": m["name"], "ok": True, "name": name, "task": task, "log": log_path})
+                               "error": reason,
+                               "note": "the job was NOT created or NOT started — nothing is running"})
+        state = ""
+        with contextlib.suppress(IndexError, ValueError):
+            state = out.strip().split()[1]
+        return json.dumps({"machine": m["name"], "ok": True, "name": name, "task": task,
+                           "state": state or "started",
+                           "log": log_path,
+                           "note": "runs exactly once — the task's time trigger is disabled right after this start"})
     except subprocess.TimeoutExpired:
         return json.dumps({"error": "timed out talking to the Windows machine"})
     except NotConfigured as e:

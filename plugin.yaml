@@ -1,5 +1,5 @@
 name: hermes-remote-windows-hands
-version: "0.3.0"
+version: "0.3.1"
 description: >-
   One Hermes brain on a server, hands on your Windows machines over plain OpenSSH
   (e.g. on your tailnet), with no agent, memory or model on the Windows side.
@@ -9,8 +9,11 @@ description: >-
   tools gain a machine parameter addressed by the entry's name, its IP, or (alias mode)
   an SSH alias (optional when only one machine is configured). Legacy single-machine
   settings (ssh_host + home) still merge in as one machine. Every call goes through
-  Hermes's approval gate; credential and startup files always prompt.
-author: Alwyn (Techno-Tron IT Services) — derived from hermes-remote-hands (macOS) by Nous Research / Teknium
+  Hermes's approval gate: shell commands and job starts are approved per exact text
+  (or once per conversation when shell_grants is per_session), file reads/writes per
+  folder or exact path, status/stop per job, and the job list once per session;
+  credential stores and system folders always prompt.
+author: Vishnu Aithal (original hermes-remote-hands for macOS) · Windows port: Alwyn (Techno-Tron IT Services)
 license: MIT
 requires_hermes: ">=0.23.0"
 platforms: [linux, windows]

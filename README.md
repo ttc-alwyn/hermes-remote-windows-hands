@@ -3,8 +3,9 @@
 One Hermes brain on the server; the tools drive Windows machines over plain OpenSSH.
 No agent, no model, nothing to install on the Windows side.
 
-Lineage: based on the hermes-remote-hands pattern (macOS counterpart; same
-hands-over-SSH design and approval architecture), rebuilt for Windows with a
+Lineage: based on **hermes-remote-hands** (macOS counterpart) by
+[Vishnu Aithal](https://github.com/Vishnu-Aithal/hermes-remote-hands) — same
+hands-over-SSH design and approval architecture — rebuilt for Windows with a
 different transport and tool set.
 
 ## Tools
@@ -76,10 +77,12 @@ form of the list is accepted too.
 
 ## Approvals
 
-Every call goes through Hermes's approval gate (`per_command` grants cover one exact
-command / path, `per_session` one conversation — set per machine; grants never cross
-machines). Credential stores (`.ssh`, `AppData`, `NTUSER.DAT`, …) and system folders
-always prompt, whatever the mode. Any *other* tool whose arguments mention a machine
+Every call goes through Hermes's approval gate. What needs approving, exactly:
+`win_shell` commands and `win_process` starts per exact text (or once per conversation
+when `shell_grants: per_session`), file reads/writes per folder or exact path, task
+status/stop per job, and the task list once per session — grants never cross machines.
+Key material (`.ssh`), credential stores (`AppData`, `NTUSER.DAT`, …) and system
+folders always prompt, whatever the mode. Any *other* tool whose arguments mention a machine
 (its name, IP, username@ip or alias/hostname) is escalated to a one-time human approval
 (bypass guard).
 
@@ -89,6 +92,7 @@ always prompt, whatever the mode. Any *other* tool whose arguments mention a mac
   `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand …`
   (UTF-16 base64) — no quoting escapes needed, works under cmd.exe or PowerShell defaults.
 - `win_process` writes the job to `C:\ProgramData\hermes-logs\<name>.ps1`, logs to
-  `C:\ProgramData\hermes-logs\<name>.log`, creates the task and immediately `schtasks /run`s it.
-- Non-ASCII output is read as UTF-8 (`[Console]::OutputEncoding` is pinned in every script).
+  `C:\ProgramData\hermes-logs\<name>.log`, creates the task and starts it immediately —
+  the task's time trigger is disabled right after, so a job runs exactly once.
+- Unicode is preserved end to end: the console code page is pinned to UTF-8 (65001) in every script.
 - Tests: `python3 tests/test_plugin.py` from the plugin directory.
