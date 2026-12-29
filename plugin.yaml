@@ -13,7 +13,7 @@ description: >-
   (or once per conversation when shell_grants is per_session), file reads/writes per
   folder or exact path, status/stop per job, and the job list once per session;
   credential stores and system folders always prompt.
-author: Vishnu Aithal (original hermes-remote-hands for macOS) · Windows port: Alwyn (Techno-Tron IT Services)
+author: "Vishnu Aithal (original hermes-remote-hands for macOS) — Windows port by Alwyn (Techno-Tron IT Services)"
 license: MIT
 requires_hermes: ">=0.23.0"
 platforms: [linux, windows]
